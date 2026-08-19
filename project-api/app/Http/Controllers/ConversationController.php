@@ -20,8 +20,8 @@ class ConversationController extends Controller
         $user = $request->user();
 
         // Vérifier que le visiteur a marqué un intérêt
-        $interest = $user->interests()->where('project_id', $project->id)->first();
-        if (! $interest) {
+        $isInterested = $user->interests()->where('project_id', $project->id)->exists();
+        if (! $isInterested) {
             return response()->json([
                 'message' => 'Vous devez être intéressé par le projet pour démarrer une conversation.',
             ], 403);
@@ -30,17 +30,18 @@ class ConversationController extends Controller
         // Vérifier si une conversation existe déjà
         $existing = Conversation::where('project_id', $project->id)
             ->where(function ($query) use ($user, $project) {
-                $query->where('creator_id', $project->user_id)
-                    ->where('visitor_id', $user->id);
-            })
-            ->orWhere(function ($query) use ($user, $project) {
-                $query->where('creator_id', $user->id)
-                    ->where('visitor_id', $project->user_id);
+                $query->where(function ($q) use ($user, $project) {
+                    $q->where('creator_id', $project->user_id)
+                        ->where('visitor_id', $user->id);
+                })->orWhere(function ($q) use ($user, $project) {
+                    $q->where('creator_id', $user->id)
+                        ->where('visitor_id', $project->user_id);
+                });
             })
             ->first();
 
         if ($existing) {
-            return response()->json($existing->load(['project:id,title', 'creator:id,name', 'visitor:id,name']));
+            return response()->json($existing->load(Conversation::PARTICIPANT_RELATIONS));
         }
 
         $conversation = Conversation::create([
@@ -49,7 +50,7 @@ class ConversationController extends Controller
             'visitor_id' => $user->id,
         ]);
 
-        return response()->json($conversation->load(['project:id,title', 'creator:id,name', 'visitor:id,name']), 201);
+        return response()->json($conversation->load(Conversation::PARTICIPANT_RELATIONS), 201);
     }
 
     /**
@@ -59,9 +60,8 @@ class ConversationController extends Controller
     {
         $user = $request->user();
 
-        $query = Conversation::where('creator_id', $user->id)
-            ->orWhere('visitor_id', $user->id)
-            ->with(['project:id,title', 'creator:id,name', 'visitor:id,name'])
+        $query = Conversation::forUser($user)
+            ->withParticipants()
             ->with(['messages' => function ($query) {
                 $query->latest()->limit(1);
             }]);
@@ -82,12 +82,7 @@ class ConversationController extends Controller
     public function show(Conversation $conversation)
     {
         $this->authorize('view', $conversation);
-        $conversation->load([
-            'project:id,title',
-            'creator:id,name',
-            'visitor:id,name',
-            'messages.user:id,name'
-        ]);
+        $conversation->load([...Conversation::PARTICIPANT_RELATIONS, 'messages.user:id,name']);
 
         return response()->json($conversation);
     }

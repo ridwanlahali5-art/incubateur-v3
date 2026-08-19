@@ -16,7 +16,7 @@ class CategoryController extends Controller
     public function show(Category $category)
     {
         $projects = $category->projects()
-            ->where('status', 'publié')
+            ->published()
             ->with('user:id,name')
             ->latest()
             ->paginate(12);

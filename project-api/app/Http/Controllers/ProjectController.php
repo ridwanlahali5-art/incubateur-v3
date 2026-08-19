@@ -12,14 +12,11 @@ class ProjectController extends Controller
     // Liste publique avec filtres
     public function index(Request $request)
     {
-        $query = Project::with(['user:id,name', 'category:id,name,slug'])
-            ->where('status', 'publié');
+        $query = Project::with(['user:id,name', 'category:id,name,slug'])->published();
 
         // Filtre par catégorie (slug)
         if ($request->filled('category')) {
-            $query->whereHas('category', function ($q) use ($request) {
-                $q->where('slug', $request->category);
-            });
+            $query->inCategorySlug($request->category);
         }
 
         // Filtre par catégorie ID
@@ -29,12 +26,7 @@ class ProjectController extends Controller
 
         // Recherche textuelle (titre, description courte, description longue)
         if ($request->filled('search')) {
-            $search = $request->search;
-            $query->where(function ($q) use ($search) {
-                $q->where('title', 'like', "%{$search}%")
-                    ->orWhere('short_description', 'like', "%{$search}%")
-                    ->orWhere('description', 'like', "%{$search}%");
-            });
+            $query->search($request->search);
         }
 
         // Localisation
@@ -51,12 +43,7 @@ class ProjectController extends Controller
         }
 
         // Tri
-        $sortBy = $request->get('sort_by', 'created_at');
-        $sortOrder = $request->get('sort_order', 'desc');
-        $allowedSorts = ['created_at', 'title', 'budget'];
-        if (in_array($sortBy, $allowedSorts)) {
-            $query->orderBy($sortBy, $sortOrder === 'asc' ? 'asc' : 'desc');
-        }
+        $query->sorted($request->get('sort_by', 'created_at'), $request->get('sort_order', 'desc'));
 
         $projects = $query->paginate(12);
         return response()->json($projects);
@@ -71,12 +58,10 @@ class ProjectController extends Controller
             $query->where('status', $request->status);
         }
         if ($request->filled('category')) {
-            $query->whereHas('category', function ($q) use ($request) {
-                $q->where('slug', $request->category);
-            });
+            $query->inCategorySlug($request->category);
         }
         if ($request->filled('search')) {
-            $query->where('title', 'like', "%{$request->search}%");
+            $query->search($request->search, ['title']);
         }
 
         $projects = $query->latest()->paginate(10);
@@ -86,16 +71,7 @@ class ProjectController extends Controller
     // Création d'un projet
     public function store(Request $request)
     {
-        $request->validate([
-            'title' => 'required|string|max:255',
-            'short_description' => 'required|string|max:255',
-            'description' => 'required|string',
-            'category_id' => 'required|exists:categories,id',
-            'status' => 'sometimes|in:brouillon,publié,terminé',
-            'images' => 'nullable|array',
-            'location' => 'nullable|string|max:255',
-            'budget' => 'nullable|numeric|min:0',
-        ]);
+        $request->validate($this->validationRules('required'));
 
         $project = $request->user()->projects()->create($request->all());
         return response()->json($project->load('category'), 201);
@@ -113,16 +89,7 @@ class ProjectController extends Controller
     {
         $this->authorize('update', $project);
 
-        $request->validate([
-            'title' => 'sometimes|string|max:255',
-            'short_description' => 'sometimes|string|max:255',
-            'description' => 'sometimes|string',
-            'category_id' => 'sometimes|exists:categories,id',
-            'status' => 'sometimes|in:brouillon,publié,terminé',
-            'images' => 'nullable|array',
-            'location' => 'nullable|string|max:255',
-            'budget' => 'nullable|numeric|min:0',
-        ]);
+        $request->validate($this->validationRules('sometimes'));
 
         $project->update($request->all());
         return response()->json($project->load('category'));
@@ -134,5 +101,25 @@ class ProjectController extends Controller
         $this->authorize('delete', $project);
         $project->delete();
         return response()->json(null, 204);
+    }
+
+    /**
+     * Règles de validation d'un projet.
+     *
+     * @param  string  $presence  'required' à la création, 'sometimes' à la mise à jour.
+     * @return array<string, string>
+     */
+    private function validationRules(string $presence): array
+    {
+        return [
+            'title' => "{$presence}|string|max:255",
+            'short_description' => "{$presence}|string|max:255",
+            'description' => "{$presence}|string",
+            'category_id' => "{$presence}|exists:categories,id",
+            'status' => 'sometimes|in:brouillon,publié,terminé',
+            'images' => 'nullable|array',
+            'location' => 'nullable|string|max:255',
+            'budget' => 'nullable|numeric|min:0',
+        ];
     }
 }

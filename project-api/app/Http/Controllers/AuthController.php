@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\User;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Validation\ValidationException;
@@ -24,9 +25,7 @@ class AuthController extends Controller
             'password' => Hash::make($request->password),
         ]);
 
-        $token = $user->createToken('api-token')->plainTextToken;
-
-        return response()->json(['user' => $user, 'token' => $token], 201);
+        return $this->tokenResponse($user, 201);
     }
 
     // Connexion
@@ -45,9 +44,7 @@ class AuthController extends Controller
             ]);
         }
 
-        $token = $user->createToken('api-token')->plainTextToken;
-
-        return response()->json(['user' => $user, 'token' => $token]);
+        return $this->tokenResponse($user);
     }
 
     // Déconnexion
@@ -99,5 +96,16 @@ class AuthController extends Controller
         $user->tokens()->delete();
         $user->delete();
         return response()->json(['message' => 'Compte supprimé avec succès.']);
+    }
+
+    /**
+     * Réponse contenant l'utilisateur et un nouveau token d'API.
+     */
+    private function tokenResponse(User $user, int $status = 200): JsonResponse
+    {
+        return response()->json([
+            'user' => $user,
+            'token' => $user->createToken('api-token')->plainTextToken,
+        ], $status);
     }
 }

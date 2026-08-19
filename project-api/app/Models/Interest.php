@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 
 class Interest extends Model
@@ -15,6 +16,14 @@ class Interest extends Model
         'user_id',
         'project_id',
     ];
+
+    /**
+     * Limite à l'intérêt d'un utilisateur pour un projet.
+     */
+    public function scopeForUserAndProject(Builder $query, User $user, Project $project): Builder
+    {
+        return $query->where('user_id', $user->id)->where('project_id', $project->id);
+    }
 
     /**
      * L'utilisateur qui a marqué l'intérêt.
