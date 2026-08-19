@@ -16,7 +16,7 @@ class InterestController extends Controller
             return response()->json(['message' => 'Seuls les visiteurs peuvent marquer un intérêt.'], 403);
         }
 
-        $interest = Interest::where('user_id', $user->id)->where('project_id', $project->id)->first();
+        $interest = Interest::forUserAndProject($user, $project)->first();
         if ($interest) {
             $interest->delete();
             return response()->json(['status' => 'removed']);
@@ -41,9 +41,7 @@ class InterestController extends Controller
     // Vérifier si intéressé
     public function check(Request $request, Project $project)
     {
-        $isInterested = Interest::where('user_id', $request->user()->id)
-            ->where('project_id', $project->id)
-            ->exists();
+        $isInterested = Interest::forUserAndProject($request->user(), $project)->exists();
         return response()->json(['interested' => $isInterested]);
     }
 }

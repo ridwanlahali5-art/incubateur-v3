@@ -2,10 +2,22 @@
 
 namespace App\Models;
 
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 
 class Conversation extends Model
 {
+    /**
+     * Relations chargées pour l'affichage d'une conversation.
+     *
+     * @var array<string>
+     */
+    public const PARTICIPANT_RELATIONS = [
+        'project:id,title',
+        'creator:id,name',
+        'visitor:id,name',
+    ];
+
     /**
      * Les attributs qui sont mass assignable.
      *
@@ -56,6 +68,25 @@ class Conversation extends Model
     public function lastMessage()
     {
         return $this->hasOne(Message::class)->latest();
+    }
+
+    /**
+     * Limite aux conversations auxquelles l'utilisateur participe.
+     */
+    public function scopeForUser(Builder $query, User $user): Builder
+    {
+        return $query->where(function (Builder $q) use ($user) {
+            $q->where('creator_id', $user->id)
+                ->orWhere('visitor_id', $user->id);
+        });
+    }
+
+    /**
+     * Charge le projet et les participants.
+     */
+    public function scopeWithParticipants(Builder $query): Builder
+    {
+        return $query->with(self::PARTICIPANT_RELATIONS);
     }
 
     /**
