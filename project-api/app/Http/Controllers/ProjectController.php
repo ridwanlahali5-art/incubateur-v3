@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\Project;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
 use Illuminate\Http\Request;
+use RuntimeException;
 
 class ProjectController extends Controller
 {
@@ -12,6 +13,17 @@ class ProjectController extends Controller
     // Liste publique avec filtres
     public function index(Request $request)
     {
+        $request->validate([
+            'category' => 'sometimes|string|max:255',
+            'category_id' => 'sometimes|integer|exists:categories,id',
+            'search' => 'sometimes|string|max:255',
+            'location' => 'sometimes|string|max:255',
+            'budget_min' => 'sometimes|numeric|min:0',
+            'budget_max' => 'sometimes|numeric|min:0|gte:budget_min',
+            'sort_by' => 'sometimes|in:created_at,title,budget',
+            'sort_order' => 'sometimes|in:asc,desc',
+        ]);
+
         $query = Project::with(['user:id,name', 'category:id,name,slug'])
             ->where('status', 'publié');
 
@@ -51,12 +63,10 @@ class ProjectController extends Controller
         }
 
         // Tri
-        $sortBy = $request->get('sort_by', 'created_at');
-        $sortOrder = $request->get('sort_order', 'desc');
-        $allowedSorts = ['created_at', 'title', 'budget'];
-        if (in_array($sortBy, $allowedSorts)) {
-            $query->orderBy($sortBy, $sortOrder === 'asc' ? 'asc' : 'desc');
-        }
+        $query->orderBy(
+            $request->get('sort_by', 'created_at'),
+            $request->get('sort_order', 'desc') === 'asc' ? 'asc' : 'desc'
+        );
 
         $projects = $query->paginate(12);
         return response()->json($projects);
@@ -65,6 +75,12 @@ class ProjectController extends Controller
     // Projets du créateur connecté avec filtres
     public function myProjects(Request $request)
     {
+        $request->validate([
+            'status' => 'sometimes|in:brouillon,publié,terminé',
+            'category' => 'sometimes|string|max:255',
+            'search' => 'sometimes|string|max:255',
+        ]);
+
         $query = $request->user()->projects()->with('category:id,name,slug');
 
         if ($request->filled('status')) {
@@ -86,7 +102,7 @@ class ProjectController extends Controller
     // Création d'un projet
     public function store(Request $request)
     {
-        $request->validate([
+        $validated = $request->validate([
             'title' => 'required|string|max:255',
             'short_description' => 'required|string|max:255',
             'description' => 'required|string',
@@ -97,7 +113,8 @@ class ProjectController extends Controller
             'budget' => 'nullable|numeric|min:0',
         ]);
 
-        $project = $request->user()->projects()->create($request->all());
+        $project = $request->user()->projects()->create($validated);
+
         return response()->json($project->load('category'), 201);
     }
 
@@ -113,7 +130,7 @@ class ProjectController extends Controller
     {
         $this->authorize('update', $project);
 
-        $request->validate([
+        $validated = $request->validate([
             'title' => 'sometimes|string|max:255',
             'short_description' => 'sometimes|string|max:255',
             'description' => 'sometimes|string',
@@ -124,7 +141,8 @@ class ProjectController extends Controller
             'budget' => 'nullable|numeric|min:0',
         ]);
 
-        $project->update($request->all());
+        $project->fill($validated)->saveOrFail();
+
         return response()->json($project->load('category'));
     }
 
@@ -132,7 +150,11 @@ class ProjectController extends Controller
     public function destroy(Project $project)
     {
         $this->authorize('delete', $project);
-        $project->delete();
+
+        if (! $project->delete()) {
+            throw new RuntimeException('La suppression du projet a échoué.');
+        }
+
         return response()->json(null, 204);
     }
 }

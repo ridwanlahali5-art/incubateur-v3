@@ -4,7 +4,10 @@ namespace App\Http\Controllers;
 
 use App\Models\Interest;
 use App\Models\Project;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use RuntimeException;
 
 class InterestController extends Controller
 {
@@ -16,14 +19,30 @@ class InterestController extends Controller
             return response()->json(['message' => 'Seuls les visiteurs peuvent marquer un intérêt.'], 403);
         }
 
-        $interest = Interest::where('user_id', $user->id)->where('project_id', $project->id)->first();
-        if ($interest) {
-            $interest->delete();
-            return response()->json(['status' => 'removed']);
-        }
+        $status = DB::transaction(function () use ($user, $project) {
+            $interest = Interest::where('user_id', $user->id)
+                ->where('project_id', $project->id)
+                ->lockForUpdate()
+                ->first();
 
-        Interest::create(['user_id' => $user->id, 'project_id' => $project->id]);
-        return response()->json(['status' => 'added']);
+            if ($interest) {
+                if (! $interest->delete()) {
+                    throw new RuntimeException("La suppression de l'intérêt a échoué.");
+                }
+
+                return 'removed';
+            }
+
+            try {
+                Interest::create(['user_id' => $user->id, 'project_id' => $project->id]);
+            } catch (UniqueConstraintViolationException) {
+                // L'intérêt a été créé par une requête concurrente : l'état voulu est déjà atteint.
+            }
+
+            return 'added';
+        });
+
+        return response()->json(['status' => $status]);
     }
 
     // Liste des intérêts du visiteur

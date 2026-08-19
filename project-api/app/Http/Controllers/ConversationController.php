@@ -1,10 +1,12 @@
 <?php
 
 namespace App\Http\Controllers;
-use App\Models\Project;
+
 use App\Models\Conversation;
+use App\Models\Project;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 
 class ConversationController extends Controller
 {
@@ -27,29 +29,36 @@ class ConversationController extends Controller
             ], 403);
         }
 
-        // Vérifier si une conversation existe déjà
-        $existing = Conversation::where('project_id', $project->id)
-            ->where(function ($query) use ($user, $project) {
-                $query->where('creator_id', $project->user_id)
-                    ->where('visitor_id', $user->id);
-            })
-            ->orWhere(function ($query) use ($user, $project) {
-                $query->where('creator_id', $user->id)
-                    ->where('visitor_id', $project->user_id);
-            })
-            ->first();
+        [$conversation, $created] = DB::transaction(function () use ($project, $user) {
+            // Vérifier si une conversation existe déjà pour ce projet entre ces deux utilisateurs
+            $existing = Conversation::where('project_id', $project->id)
+                ->where(function ($query) use ($user, $project) {
+                    $query->where(function ($query) use ($user, $project) {
+                        $query->where('creator_id', $project->user_id)
+                            ->where('visitor_id', $user->id);
+                    })->orWhere(function ($query) use ($user, $project) {
+                        $query->where('creator_id', $user->id)
+                            ->where('visitor_id', $project->user_id);
+                    });
+                })
+                ->lockForUpdate()
+                ->first();
 
-        if ($existing) {
-            return response()->json($existing->load(['project:id,title', 'creator:id,name', 'visitor:id,name']));
-        }
+            if ($existing) {
+                return [$existing, false];
+            }
 
-        $conversation = Conversation::create([
-            'project_id' => $project->id,
-            'creator_id' => $project->user_id,
-            'visitor_id' => $user->id,
-        ]);
+            return [Conversation::create([
+                'project_id' => $project->id,
+                'creator_id' => $project->user_id,
+                'visitor_id' => $user->id,
+            ]), true];
+        });
 
-        return response()->json($conversation->load(['project:id,title', 'creator:id,name', 'visitor:id,name']), 201);
+        return response()->json(
+            $conversation->load(['project:id,title', 'creator:id,name', 'visitor:id,name']),
+            $created ? 201 : 200
+        );
     }
 
     /**
@@ -57,10 +66,14 @@ class ConversationController extends Controller
      */
     public function index(Request $request)
     {
+        $request->validate(['project_id' => 'sometimes|integer|exists:projects,id']);
+
         $user = $request->user();
 
-        $query = Conversation::where('creator_id', $user->id)
-            ->orWhere('visitor_id', $user->id)
+        $query = Conversation::where(function ($query) use ($user) {
+            $query->where('creator_id', $user->id)
+                ->orWhere('visitor_id', $user->id);
+        })
             ->with(['project:id,title', 'creator:id,name', 'visitor:id,name'])
             ->with(['messages' => function ($query) {
                 $query->latest()->limit(1);
