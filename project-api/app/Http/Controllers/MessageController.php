@@ -30,7 +30,7 @@ class MessageController extends Controller
     {
         $this->authorize('view', $conversation);
 
-        $request->validate(['content' => 'required|string']);
+        $request->validate(['content' => 'required|string|max:5000']);
 
         $message = $conversation->messages()->create([
             'user_id' => $request->user()->id,

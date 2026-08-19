@@ -14,8 +14,8 @@ class AuthController extends Controller
     {
         $request->validate([
             'name' => 'required|string|max:255',
-            'email' => 'required|email|unique:users',
-            'password' => 'required|string|min:6',
+            'email' => 'required|email|max:255|unique:users',
+            'password' => 'required|string|min:8',
         ]);
 
         $user = User::create([
@@ -81,7 +81,7 @@ class AuthController extends Controller
         $request->validate([
             'name' => 'sometimes|string|max:255',
             'email' => 'sometimes|email|unique:users,email,' . $user->id,
-            'password' => 'sometimes|string|min:6|confirmed',
+            'password' => 'sometimes|string|min:8|confirmed',
         ]);
 
         $data = $request->only('name', 'email');
@@ -89,6 +89,14 @@ class AuthController extends Controller
             $data['password'] = Hash::make($request->password);
         }
         $user->update($data);
+
+        // Un changement de mot de passe révoque les autres sessions.
+        if (isset($data['password'])) {
+            $currentTokenId = $request->user()->currentAccessToken()?->id;
+            $user->tokens()
+                ->when($currentTokenId, fn ($query) => $query->where('id', '!=', $currentTokenId))
+                ->delete();
+        }
         return response()->json(['user' => $user, 'message' => 'Profil mis à jour avec succès.']);
     }
 

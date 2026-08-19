@@ -86,24 +86,31 @@ class ProjectController extends Controller
     // Création d'un projet
     public function store(Request $request)
     {
-        $request->validate([
+        $this->authorize('create', Project::class);
+
+        $data = $request->validate([
             'title' => 'required|string|max:255',
             'short_description' => 'required|string|max:255',
             'description' => 'required|string',
             'category_id' => 'required|exists:categories,id',
             'status' => 'sometimes|in:brouillon,publié,terminé',
             'images' => 'nullable|array',
+            'images.*' => 'string|max:2048',
             'location' => 'nullable|string|max:255',
             'budget' => 'nullable|numeric|min:0',
         ]);
 
-        $project = $request->user()->projects()->create($request->all());
+        $project = $request->user()->projects()->create($data);
         return response()->json($project->load('category'), 201);
     }
 
     // Afficher un projet
     public function show(Project $project)
     {
+        if ($project->status !== 'publié' && auth('sanctum')->id() !== $project->user_id) {
+            abort(404);
+        }
+
         $project->load(['user:id,name', 'category']);
         return response()->json($project);
     }
@@ -113,18 +120,19 @@ class ProjectController extends Controller
     {
         $this->authorize('update', $project);
 
-        $request->validate([
+        $data = $request->validate([
             'title' => 'sometimes|string|max:255',
             'short_description' => 'sometimes|string|max:255',
             'description' => 'sometimes|string',
             'category_id' => 'sometimes|exists:categories,id',
             'status' => 'sometimes|in:brouillon,publié,terminé',
             'images' => 'nullable|array',
+            'images.*' => 'string|max:2048',
             'location' => 'nullable|string|max:255',
             'budget' => 'nullable|numeric|min:0',
         ]);
 
-        $project->update($request->all());
+        $project->update($data);
         return response()->json($project->load('category'));
     }
 
