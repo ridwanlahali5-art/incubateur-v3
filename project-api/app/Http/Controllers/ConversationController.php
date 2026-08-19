@@ -30,12 +30,13 @@ class ConversationController extends Controller
         // Vérifier si une conversation existe déjà
         $existing = Conversation::where('project_id', $project->id)
             ->where(function ($query) use ($user, $project) {
-                $query->where('creator_id', $project->user_id)
-                    ->where('visitor_id', $user->id);
-            })
-            ->orWhere(function ($query) use ($user, $project) {
-                $query->where('creator_id', $user->id)
-                    ->where('visitor_id', $project->user_id);
+                $query->where(function ($query) use ($user, $project) {
+                    $query->where('creator_id', $project->user_id)
+                        ->where('visitor_id', $user->id);
+                })->orWhere(function ($query) use ($user, $project) {
+                    $query->where('creator_id', $user->id)
+                        ->where('visitor_id', $project->user_id);
+                });
             })
             ->first();
 
@@ -59,8 +60,10 @@ class ConversationController extends Controller
     {
         $user = $request->user();
 
-        $query = Conversation::where('creator_id', $user->id)
-            ->orWhere('visitor_id', $user->id)
+        $query = Conversation::where(function ($query) use ($user) {
+            $query->where('creator_id', $user->id)
+                ->orWhere('visitor_id', $user->id);
+        })
             ->with(['project:id,title', 'creator:id,name', 'visitor:id,name'])
             ->with(['messages' => function ($query) {
                 $query->latest()->limit(1);

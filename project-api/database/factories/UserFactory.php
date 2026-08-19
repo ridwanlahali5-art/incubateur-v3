@@ -34,6 +34,26 @@ class UserFactory extends Factory
     }
 
     /**
+     * Indicate that the user is a project creator.
+     */
+    public function creator(): static
+    {
+        return $this->state(fn (array $attributes) => [
+            'role' => 'creator',
+        ]);
+    }
+
+    /**
+     * Indicate that the user is a visitor.
+     */
+    public function visitor(): static
+    {
+        return $this->state(fn (array $attributes) => [
+            'role' => 'visitor',
+        ]);
+    }
+
+    /**
      * Indicate that the model's email address should be unverified.
      */
     public function unverified(): static
